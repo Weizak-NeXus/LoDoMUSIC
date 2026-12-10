@@ -42,7 +42,40 @@ jobs:
         run: |
           set -euo pipefail
           git -C telegram submodule sync --recursive
-          git -c protocol.version=2 -C telegram submodule update --init --recursive --depth 1 --jobs 8 --filter=blob:none
+          git -c protocol.version=2 -C telegram submodule update --init --recursive --depth 1 --jobs 8 --filter=blob:none \
+            build-system/bazel-rules/rules_apple \
+            build-system/bazel-rules/rules_swift \
+            build-system/bazel-rules/apple_support \
+            build-system/bazel-rules/rules_xcodeproj \
+            submodules/TgVoipWebrtc/tgcalls \
+            submodules/tlottie/tlottie \
+            third-party/libvpx/libvpx \
+            third-party/webrtc/webrtc \
+            third-party/dav1d/dav1d \
+            third-party/td/td \
+            third-party/wallet-engine/wallet-engine \
+            third-party/mtproto-engine \
+            third-party/tinylid/tinylid
+
+      - name: Sparse-checkout tinyasr source without bundled model weights
+        shell: bash
+        run: |
+          set -euo pipefail
+          TINYASR_PATH="$GITHUB_WORKSPACE/telegram/third-party/tinyasr/tinyasr"
+          TINYASR_GITDIR="$GITHUB_WORKSPACE/telegram/.git/modules/third-party/tinyasr/tinyasr"
+          TINYASR_COMMIT="58acbfdfd73e31523f4d9ec80b9aae3c0e582f49"
+          git -C telegram submodule init third-party/tinyasr/tinyasr
+          rm -rf "$TINYASR_PATH"
+          mkdir -p "$(dirname "$TINYASR_GITDIR")"
+          git clone --filter=blob:none --no-checkout --depth 1 \
+            --separate-git-dir="$TINYASR_GITDIR" \
+            https://github.com/dkaraush/tinyasr.git "$TINYASR_PATH"
+          git -C "$TINYASR_PATH" fetch --depth 1 origin "$TINYASR_COMMIT"
+          git -C "$TINYASR_PATH" sparse-checkout init --cone
+          git -C "$TINYASR_PATH" sparse-checkout set src include
+          git -C "$TINYASR_PATH" checkout --detach "$TINYASR_COMMIT"
+          test -f "$TINYASR_PATH/src/lib.rs"
+          test -f "$TINYASR_PATH/include/tinyasr.h"
       - name: Verify source and fallback toolchain
         shell: bash
         run: |
