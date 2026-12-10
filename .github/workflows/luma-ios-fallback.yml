@@ -32,10 +32,17 @@ jobs:
           repository: TelegramMessenger/Telegram-iOS
           ref: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
           path: telegram
-          submodules: recursive
-          lfs: true
+          fetch-depth: 1
+          submodules: false
+          lfs: false
           persist-credentials: false
 
+      - name: Initialize source submodules in parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C telegram submodule sync --recursive
+          git -C telegram submodule update --init --recursive --depth 1 --jobs 8
       - name: Verify source and fallback toolchain
         shell: bash
         run: |
