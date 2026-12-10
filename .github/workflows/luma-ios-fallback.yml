@@ -1,0 +1,132 @@
+name: Luma iOS IPA fallback (Xcode 26.6)
+
+on:
+  push:
+    branches:
+      - luma/ios-build
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: luma-ios-build-fallback
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Luma ARM64 with Xcode compatibility override
+    runs-on: macos-26-intel
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Luma build scripts
+        uses: actions/checkout@v4
+        with:
+          path: control
+          ref: luma/ios-build
+          persist-credentials: false
+
+      - name: Checkout pinned official Telegram-iOS source
+        uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/Telegram-iOS
+          ref: 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
+          path: telegram
+          submodules: recursive
+          lfs: true
+          persist-credentials: false
+
+      - name: Verify source and fallback toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          python3 --version
+          git -C telegram rev-parse HEAD
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          v = json.loads(Path("telegram/versions.json").read_text())
+          assert v["app"] == "13.5", v
+          assert v["bazel"].startswith("9.2.0:"), v
+          print("Pinned Telegram source:", v)
+          print("Xcode 26.6 will be explicitly selected via Make.py --overrideXcodeVersion.")
+          PY
+          df -h /
+
+      - name: Apply Luma UI and power-saving changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 control/ci/apply_luma_patches.py telegram
+          git -C telegram diff --check
+          git -C telegram diff --stat
+
+      - name: Refresh local fake profiles for TrollStore
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 control/ci/refresh_fake_profiles.py telegram
+
+      - name: Build Release ARM64 IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          cd telegram
+          python3 build-system/Make/Make.py --overrideXcodeVersion build \
+            --buildNumber 37946 \
+            --configuration release_arm64 \
+            --configurationPath build-system/appstore-configuration.json \
+            --codesigningInformationPath build-system/fake-codesigning \
+            --lock \
+            --outputBuildArtifactsPath "$GITHUB_WORKSPACE/artifacts" \
+            2>&1 | tee "$GITHUB_WORKSPACE/luma-build-fallback.log"
+
+      - name: Verify IPA for TrollStore and iOS 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s artifacts/Telegram.ipa
+          unzip -t artifacts/Telegram.ipa
+          rm -rf verify-ipa
+          mkdir verify-ipa
+          unzip -q artifacts/Telegram.ipa -d verify-ipa
+          APP_PATH="$(find verify-ipa/Payload -maxdepth 1 -type d -name '*.app' -print -quit)"
+          test -n "$APP_PATH"
+          PLIST="$APP_PATH/Info.plist"
+          DISPLAY_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PLIST")"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          MIN_IOS="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$PLIST")"
+          EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")"
+          echo "Display name: $DISPLAY_NAME"
+          echo "Bundle ID: $BUNDLE_ID"
+          echo "Version: $VERSION"
+          echo "Minimum iOS: $MIN_IOS"
+          test "$DISPLAY_NAME" = "Luma"
+          test "$BUNDLE_ID" = "ph.telegra.Telegraph"
+          test "$VERSION" = "13.5"
+          test "$MIN_IOS" = "15.0"
+          lipo -info "$APP_PATH/$EXECUTABLE"
+          lipo -info "$APP_PATH/$EXECUTABLE" | grep -q arm64
+          cp artifacts/Telegram.ipa artifacts/Luma-TrollStore.ipa
+          shasum -a 256 artifacts/Luma-TrollStore.ipa
+          du -h artifacts/Luma-TrollStore.ipa
+
+      - name: Upload Luma IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Luma-iPhone7-iOS15-TrollStore-Xcode26
+          path: artifacts/Luma-TrollStore.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Luma-build-log-Xcode26
+          path: luma-build-fallback.log
+          if-no-files-found: warn
+          retention-days: 7
