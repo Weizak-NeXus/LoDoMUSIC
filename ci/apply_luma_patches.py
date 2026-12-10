@@ -88,4 +88,11 @@ icon_source = icon_source.replace("srgb:0.11373,0.57647,0.82353,1.00000", "srgb:
 icon_source = icon_source.replace("srgb:0.00000,0.47843,1.00000,1.00000", "srgb:0.05098,0.09020,0.16078,1.00000")
 icon_json.write_text(icon_source, encoding="utf-8")
 
+make_py = root / "build-system/Make/Make.py"
+replace_once(
+    make_py,
+    "            '--remote_cache_async',",
+    "            '--remote_cache_async',\n            '--jobs=2',",
+)
+
 print("Luma patches applied: neutral bubbleless theme, reduced motion, low-energy defaults, Luma display name and icon.")
