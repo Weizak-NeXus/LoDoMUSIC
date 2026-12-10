@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Python 3; Telegram-iOS source patcher; iOS 15.0+ / ARM64 target.
+# Python 3; Telegram-iOS 13.5 source patcher; iOS 15.0+ / ARM64 target.
 from pathlib import Path
 import re
 import sys
@@ -51,6 +51,23 @@ replace_once(
     "return MediaAutoDownloadSettings(presets: presets, cellular: MediaAutoDownloadConnection(enabled: true, preset: .low, custom: nil), wifi: MediaAutoDownloadConnection(enabled: true, preset: .medium, custom: nil), downloadInBackground: false, energyUsageSettings: EnergyUsageSettings.default, highQualityStories: false)",
 )
 
+build_file = root / "Telegram/BUILD"
+replace_once(
+    build_file,
+    """    <key>CFBundleDisplayName</key>
+    <string>Telegram</string>
+    <key>CFBundleIdentifier</key>
+    <string>{telegram_bundle_id}</string>
+    <key>CFBundleName</key>
+    <string>Telegram</string>""",
+    """    <key>CFBundleDisplayName</key>
+    <string>Luma</string>
+    <key>CFBundleIdentifier</key>
+    <string>{telegram_bundle_id}</string>
+    <key>CFBundleName</key>
+    <string>Luma</string>""",
+)
+
 icon_assets = root / "Telegram/Telegram-iOS/Telegram.icon/Assets"
 plane = icon_assets / "Plane.svg"
 plane.write_text("""<?xml version="1.0" encoding="UTF-8"?>
@@ -71,4 +88,4 @@ icon_source = icon_source.replace("srgb:0.11373,0.57647,0.82353,1.00000", "srgb:
 icon_source = icon_source.replace("srgb:0.00000,0.47843,1.00000,1.00000", "srgb:0.05098,0.09020,0.16078,1.00000")
 icon_json.write_text(icon_source, encoding="utf-8")
 
-print("Luma patches applied: neutral bubbleless theme, reduced motion, low-energy defaults, Luma icon.")
+print("Luma patches applied: neutral bubbleless theme, reduced motion, low-energy defaults, Luma display name and icon.")
