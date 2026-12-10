@@ -95,4 +95,20 @@ replace_once(
     "            '--remote_cache_async',\n            '--jobs=2',",
 )
 
+bazel_location = root / "build-system/Make/BazelLocation.py"
+replace_once(
+    bazel_location,
+    """    if is_apple_silicon():
+        arch = 'darwin-arm64'
+    else:
+        arch = 'darwin-x86_64'""",
+    """    if is_apple_silicon():
+        arch = 'darwin-arm64'
+    else:
+        arch = 'darwin-x86_64'
+        if versions.bazel_version == '9.2.0':
+            # SHA-256 from the official Bazel 9.2.0 GitHub release asset.
+            versions.bazel_version_sha256 = '14c9bcb01303b38192e0e2895051c1bcf19bf89d7e416f5aeeeb48b6b624cfbf'""",
+)
+
 print("Luma patches applied: neutral bubbleless theme, reduced motion, low-energy defaults, Luma display name and icon.")
