@@ -92,7 +92,7 @@ make_py = root / "build-system/Make/Make.py"
 replace_once(
     make_py,
     "            '--remote_cache_async',",
-    "            '--remote_cache_async',\n            '--jobs=2',",
+    "            '--remote_cache_async',\n            '--jobs=4',",
 )
 
 bazel_location = root / "build-system/Make/BazelLocation.py"
