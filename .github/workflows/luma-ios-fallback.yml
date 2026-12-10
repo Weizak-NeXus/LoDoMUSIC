@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           git -C telegram submodule sync --recursive
-          git -C telegram submodule update --init --recursive --depth 1 --jobs 8
+          git -c protocol.version=2 -C telegram submodule update --init --recursive --depth 1 --jobs 8 --filter=blob:none
       - name: Verify source and fallback toolchain
         shell: bash
         run: |
