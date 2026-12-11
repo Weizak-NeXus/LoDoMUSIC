@@ -81,7 +81,7 @@ jobs:
           anchor = "        combined_arguments += self.configuration_args"
           start = s.index("    def invoke_build(self):")
           pos = s.index(anchor, start)
-          s = s[:pos] + "        combined_arguments += ['--//Telegram:disableProvisioningProfiles']\n" + s[pos:]
+          s = s[:pos] + "        combined_arguments += ['--@build_bazel_rules_apple//apple:signing_certificate_name=-']\n" + s[pos:]
           p.write_text(s)
           PY
           python3 build-system/Make/Make.py build \
