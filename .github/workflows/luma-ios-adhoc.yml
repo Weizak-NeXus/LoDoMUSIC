@@ -76,12 +76,11 @@ jobs:
           cd telegram
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("build-system/Make/Make.py")
+          p = Path("build-system/bazel-rules/rules_apple/apple/internal/codesigning_support.bzl")
           s = p.read_text()
-          anchor = "        combined_arguments += self.configuration_args"
-          start = s.index("    def invoke_build(self):")
-          pos = s.index(anchor, start)
-          s = s[:pos] + "        combined_arguments += ['--@build_bazel_rules_apple//apple:signing_certificate_name=-']\n" + s[pos:]
+          anchor = "    if not platform_prerequisites.platform.is_device:\n        return _ADHOC_PSEUDO_IDENTITY"
+          assert s.count(anchor) == 1
+          s = s.replace(anchor, "    return _ADHOC_PSEUDO_IDENTITY")
           p.write_text(s)
           PY
           python3 build-system/Make/Make.py build \
