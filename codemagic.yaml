@@ -1,0 +1,101 @@
+workflows:
+  luma-iphone7:
+    name: Luma 13.5 for iPhone 7 (ARM64)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: '27.1'
+    scripts:
+      - name: Checkout pinned Telegram-iOS source
+        script: |
+          set -euo pipefail
+          export GIT_LFS_SKIP_SMUDGE=1
+          git init -q telegram
+          git -C telegram remote add origin https://github.com/TelegramMessenger/Telegram-iOS.git
+          git -C telegram fetch --no-tags --depth=1 origin 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
+          git -C telegram checkout --detach FETCH_HEAD
+          test "$(git -C telegram rev-parse HEAD)" = 4334a025cfdfcbf10ed5d98d5f07914797e7c19f
+          git -C telegram submodule update --init --recursive --jobs 8
+          unset GIT_LFS_SKIP_SMUDGE
+          git -C telegram lfs pull
+          git -C telegram submodule foreach --recursive 'git lfs pull'
+      - name: Check Xcode and build inputs
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          python3 --version
+          git -C telegram rev-parse HEAD
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          v = json.loads(Path("telegram/versions.json").read_text())
+          assert v["app"] == "13.5", v
+          assert v["xcode"] == "27.1", v
+          assert v["bazel"].startswith("9.2.0:"), v
+          print("Pinned Telegram source:", v)
+          PY
+          df -h /
+      - name: Apply Luma source changes
+        script: |
+          set -euo pipefail
+          python3 ci/apply_luma_patches.py telegram
+          git -C telegram diff --check
+          git -C telegram diff --stat
+      - name: Prepare development signing
+        script: |
+          set -euo pipefail
+          python3 ci/refresh_fake_profiles.py telegram
+      - name: Compile Release ARM64
+        script: |
+          set -euo pipefail
+          export GITHUB_WORKSPACE="$CM_BUILD_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/artifacts"
+          cd telegram
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("build-system/bazel-rules/rules_apple/apple/internal/codesigning_support.bzl")
+          s = p.read_text()
+          anchor = "    if not platform_prerequisites.platform.is_device:\n        return _ADHOC_PSEUDO_IDENTITY"
+          assert s.count(anchor) == 1
+          s = s.replace(anchor, "    return _ADHOC_PSEUDO_IDENTITY")
+          p.write_text(s)
+          PY
+          python3 build-system/Make/Make.py build \
+            --buildNumber 37946 \
+            --configuration release_arm64 \
+            --configurationPath build-system/appstore-configuration.json \
+            --codesigningInformationPath build-system/fake-codesigning \
+            --lock \
+            --outputBuildArtifactsPath "$GITHUB_WORKSPACE/artifacts" \
+            2>&1 | tee "$GITHUB_WORKSPACE/luma-build.log"
+      - name: Verify new IPA
+        script: |
+          set -euo pipefail
+          test -s artifacts/Telegram.ipa
+          unzip -t artifacts/Telegram.ipa
+          verify_dir="$(mktemp -d)"
+          unzip -q artifacts/Telegram.ipa -d "$verify_dir"
+          APP_PATH="$(find "$verify_dir/Payload" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          test -n "$APP_PATH"
+          PLIST="$APP_PATH/Info.plist"
+          DISPLAY_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$PLIST")"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          MIN_IOS="$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$PLIST")"
+          EXECUTABLE="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$PLIST")"
+          echo "Display name: $DISPLAY_NAME"
+          echo "Bundle ID: $BUNDLE_ID"
+          echo "Version: $VERSION"
+          echo "Minimum iOS: $MIN_IOS"
+          test "$DISPLAY_NAME" = "Luma"
+          test "$BUNDLE_ID" = "ph.telegra.Telegraph"
+          test "$VERSION" = "13.5"
+          test "$MIN_IOS" = "15.0"
+          lipo -info "$APP_PATH/$EXECUTABLE"
+          lipo -info "$APP_PATH/$EXECUTABLE" | grep -q arm64
+          cp artifacts/Telegram.ipa artifacts/Luma-TrollStore.ipa
+          shasum -a 256 artifacts/Luma-TrollStore.ipa
+          du -h artifacts/Luma-TrollStore.ipa
+    artifacts:
+      - artifacts/Luma-TrollStore.ipa
+      - luma-build.log
